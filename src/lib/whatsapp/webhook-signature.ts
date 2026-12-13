@@ -59,13 +59,20 @@ export interface WebhookSigner {
 export function verifyMetaWebhookSignature(
   rawBody: string,
   signatureHeader: string | null,
+  storedSecrets: readonly string[] = [],
 ): WebhookSigner | null {
-  const secrets = [...new Set(parseAppSecrets(process.env.META_APP_SECRET))]
+  // Env var wins when set; otherwise fall back to per-config secrets
+  // stored (encrypted) in whatsapp_config via Settings → WhatsApp.
+  const envSecrets = parseAppSecrets(process.env.META_APP_SECRET)
+  const secrets = [
+    ...new Set(envSecrets.length > 0 ? envSecrets : storedSecrets.filter(Boolean)),
+  ]
   if (secrets.length === 0) {
     console.error(
-      '[webhook] META_APP_SECRET is not set — rejecting request. ' +
-        'Configure the env var (Meta → App Settings → Basic → App Secret) ' +
-        'to enable signature verification.',
+      '[webhook] META_APP_SECRET is not set and no app secret is saved ' +
+        'in Settings → WhatsApp — rejecting request. Configure either ' +
+        '(Meta → App Settings → Basic → App Secret) to enable ' +
+        'signature verification.',
     )
     return null
   }

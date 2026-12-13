@@ -103,6 +103,9 @@ export function WhatsAppConfig() {
   const [accessToken, setAccessToken] = useState('');
   const [verifyToken, setVerifyToken] = useState('');
   const [pin, setPin] = useState('');
+  const [appSecret, setAppSecret] = useState('');
+  const [appSecretEdited, setAppSecretEdited] = useState(false);
+  const [savingAppSecret, setSavingAppSecret] = useState(false);
   const [tokenEdited, setTokenEdited] = useState(false);
   const [verifyEdited, setVerifyEdited] = useState(false);
 
@@ -168,6 +171,8 @@ export function WhatsAppConfig() {
         // value, which is enough to know one exists. Show a mask instead of
         // an empty box so nobody concludes the token was never saved.
         setVerifyToken(data.verify_token ? MASKED_TOKEN : '');
+        setAppSecret(data.app_secret_encrypted ? MASKED_TOKEN : '');
+        setAppSecretEdited(false);
         setVerifyEdited(false);
         setPin('');
         setTokenEdited(false);
@@ -180,6 +185,8 @@ export function WhatsAppConfig() {
         setWabaId('');
         setAccessToken('');
         setVerifyToken('');
+        setAppSecret('');
+        setAppSecretEdited(false);
         setPin('');
         setTokenEdited(false);
         setVerifyEdited(false);
@@ -385,6 +392,27 @@ export function WhatsAppConfig() {
       toast.error(t('saveFailed'));
     } finally {
       setSaving(false);
+    }
+  }
+
+
+  async function handleSaveAppSecret(clear = false) {
+    if (!clear && (!appSecretEdited || !appSecret.trim() || appSecret.trim() === MASKED_TOKEN)) return;
+    try {
+      setSavingAppSecret(true);
+      const res = await fetch('/api/whatsapp/config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app_secret: clear ? null : appSecret.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t('appSecretSaveFailed'));
+      toast.success(clear ? t('appSecretCleared') : t('appSecretUpdated'));
+      if (accountId) await fetchConfig(accountId);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('appSecretSaveFailed'));
+    } finally {
+      setSavingAppSecret(false);
     }
   }
 
@@ -823,6 +851,53 @@ export function WhatsAppConfig() {
                 {config?.verify_token && !verifyEdited
                   ? t('webhookVerifyTokenSaved')
                   : t('webhookVerifyTokenHint')}
+              </p>
+            </div>
+
+
+            <div className="space-y-2">
+              <Label className="text-muted-foreground">{t('appSecret')}</Label>
+              <div className="flex gap-2">
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  placeholder={t('appSecretPlaceholder')}
+                  value={appSecret}
+                  onChange={(e) => {
+                    setAppSecret(e.target.value);
+                    setAppSecretEdited(true);
+                  }}
+                  onFocus={() => {
+                    if (appSecret === MASKED_TOKEN) {
+                      setAppSecret('');
+                      setAppSecretEdited(true);
+                    }
+                  }}
+                  className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={savingAppSecret || !config || !appSecretEdited || !appSecret.trim()}
+                  onClick={() => handleSaveAppSecret(false)}
+                >
+                  {savingAppSecret ? <Loader2 className="size-4 animate-spin" /> : t('appSecretSave')}
+                </Button>
+                {config?.app_secret_encrypted && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={savingAppSecret}
+                    onClick={() => handleSaveAppSecret(true)}
+                  >
+                    {t('appSecretClear')}
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {config?.app_secret_encrypted && !appSecretEdited
+                  ? t('appSecretSaved')
+                  : t('appSecretHint')}
               </p>
             </div>
 

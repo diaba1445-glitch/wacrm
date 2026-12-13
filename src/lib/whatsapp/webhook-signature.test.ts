@@ -145,6 +145,17 @@ describe("verifyMetaWebhookSignature", () => {
       expect(isAccepted(body, header)).toBe(false);
     });
 
+    it("accepts a stored per-config secret when env is unset", () => {
+      const body = "{}";
+      const stored = "stored-app-secret";
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, stored), [stored]),
+      ).not.toBeNull();
+      expect(
+        verifyMetaWebhookSignature(body, signedHeader(body, "other"), [stored]),
+      ).toBeNull();
+    });
+
     it("treats a value of only commas and spaces as not configured", () => {
       process.env.META_APP_SECRET = " , ";
       const body = "{}";

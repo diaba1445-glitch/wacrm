@@ -2005,7 +2005,16 @@
       "phoneNumberIdNotNumeric": "Phone Number ID must contain only digits. Copy the numeric id from Meta → WhatsApp → API Setup, not the phone number itself.",
       "wabaIdNotNumeric": "WhatsApp Business Account ID must contain only digits. Copy it from Meta → WhatsApp → API Setup.",
       "wabaSubscribed": "The WhatsApp Business Account is subscribed to this app — inbound webhooks can be delivered.",
-      "wabaNotSubscribed": "The WhatsApp Business Account is not subscribed to this app, so Meta will not deliver inbound webhooks. Re-enter the access token and save again to subscribe it."
+      "wabaNotSubscribed": "The WhatsApp Business Account is not subscribed to this app, so Meta will not deliver inbound webhooks. Re-enter the access token and save again to subscribe it.",
+      "appSecret": "Meta App Secret",
+      "appSecretPlaceholder": "Paste App Secret from Meta App Settings → Basic",
+      "appSecretHint": "Used to verify webhook signatures when the META_APP_SECRET env var is not set. Stored encrypted.",
+      "appSecretSaved": "Saved (encrypted). Enter a new value to rotate, or clear it.",
+      "appSecretSave": "Save app secret",
+      "appSecretClear": "Clear",
+      "appSecretSaveFailed": "Failed to save app secret",
+      "appSecretUpdated": "App secret saved",
+      "appSecretCleared": "App secret cleared"
     },
     "sections": {
       "overview": "Overview",

@@ -256,7 +256,28 @@ export async function POST(request: Request) {
   }
   const signature = request.headers.get('x-hub-signature-256')
 
-  const signer = verifyMetaWebhookSignature(rawBody, signature)
+  // When META_APP_SECRET env is absent, fall back to app secrets saved
+  // (encrypted) in whatsapp_config via Settings → WhatsApp.
+  let storedSecrets: string[] = []
+  if (!process.env.META_APP_SECRET?.trim()) {
+    const { data: secretRows, error: secretError } = await supabaseAdmin()
+      .from('whatsapp_config')
+      .select('app_secret_encrypted')
+      .not('app_secret_encrypted', 'is', null)
+    if (secretError) {
+      console.error('[webhook] could not load stored app secrets:', secretError)
+    } else {
+      for (const row of secretRows ?? []) {
+        try {
+          storedSecrets.push(decrypt(row.app_secret_encrypted))
+        } catch {
+          // Malformed / wrong-key row — skip it.
+        }
+      }
+    }
+  }
+
+  const signer = verifyMetaWebhookSignature(rawBody, signature, storedSecrets)
   if (!signer) {
     // 401 (not 200) — we want Meta's delivery dashboard to show failures
     // loudly if a misconfiguration causes signatures to stop matching,

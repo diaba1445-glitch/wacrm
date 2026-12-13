@@ -101,7 +101,7 @@ export async function GET() {
 
     const { data: config, error: configError } = await supabase
       .from('whatsapp_config')
-      .select('phone_number_id, waba_id, access_token, status')
+      .select('phone_number_id, waba_id, access_token, status, app_secret_encrypted')
       .eq('account_id', accountId)
       .maybeSingle()
 
@@ -200,6 +200,7 @@ export async function GET() {
 
     return NextResponse.json({
       connected: true,
+      app_secret_set: Boolean(config.app_secret_encrypted),
       phone_info: phoneInfo,
       waba_subscription: wabaSubscription,
     })
@@ -231,7 +232,7 @@ export async function POST(request: Request) {
     if (!limit.success) return rateLimitResponse(limit)
 
     const body = await request.json()
-    const { phone_number_id, waba_id, access_token, verify_token, pin } = body
+    const { phone_number_id, waba_id, access_token, verify_token, pin, app_secret } = body
 
     if (!access_token || !phone_number_id) {
       return NextResponse.json(
@@ -359,14 +360,22 @@ export async function POST(request: Request) {
     // rather than null it out.
     const { data: existing } = await supabase
       .from('whatsapp_config')
-      .select('id, registered_at, phone_number_id, verify_token')
+      .select('id, registered_at, phone_number_id, verify_token, app_secret_encrypted')
       .eq('account_id', accountId)
       .maybeSingle()
 
     // Encrypt sensitive tokens before storing
     let encryptedAccessToken: string
     let encryptedVerifyToken: string | null
+    // app_secret: absent = keep stored, null/'' = clear, string = set.
+    let encryptedAppSecret: string | null =
+      existing?.app_secret_encrypted ?? null
     try {
+      if (typeof app_secret === 'string' && app_secret.trim()) {
+        encryptedAppSecret = encrypt(app_secret.trim())
+      } else if (app_secret === null || app_secret === '') {
+        encryptedAppSecret = null
+      }
       encryptedAccessToken = encrypt(access_token)
       encryptedVerifyToken = resolveVerifyTokenForSave(
         verify_token,
@@ -469,6 +478,7 @@ export async function POST(request: Request) {
       waba_id: waba_id || null,
       access_token: encryptedAccessToken,
       verify_token: encryptedVerifyToken,
+      app_secret_encrypted: encryptedAppSecret,
       status: registrationError ? 'disconnected' : 'connected',
       connected_at: registrationError ? null : new Date().toISOString(),
       registered_at: registrationError ? null : registeredAt,
@@ -543,6 +553,79 @@ export async function POST(request: Request) {
       return toErrorResponse(error)
     }
     console.error('Error in WhatsApp config POST:', error)
+    return NextResponse.json({ error: t('common.internalServerError') }, { status: 500 })
+  }
+}
+
+
+/**
+ * PATCH /api/whatsapp/config
+ *
+ * Sets or clears only the stored Meta App Secret (encrypted at rest),
+ * without re-verifying the whole WhatsApp config. Body:
+ * { app_secret: string } to set, { app_secret: null } to clear.
+ * Used for webhook HMAC verification when META_APP_SECRET env is unset.
+ */
+export async function PATCH(request: Request) {
+  try {
+    const { accountId, userId } = await requireRole('admin')
+    const limit = checkRateLimit(`whatsapp-admin:${userId}`, RATE_LIMITS.whatsappAdmin)
+    if (!limit.success) return rateLimitResponse(limit)
+
+    const body = await request.json()
+    const { app_secret } = body
+    if (app_secret !== null && (typeof app_secret !== 'string' || !app_secret.trim())) {
+      return NextResponse.json(
+        { error: 'app_secret must be a non-empty string, or null to clear' },
+        { status: 400 }
+      )
+    }
+
+    const { data: existing } = await supabaseAdmin()
+      .from('whatsapp_config')
+      .select('id')
+      .eq('account_id', accountId)
+      .maybeSingle()
+    if (!existing) {
+      return NextResponse.json(
+        { error: 'Save the WhatsApp config first, then set the app secret' },
+        { status: 400 }
+      )
+    }
+
+    let encrypted: string | null = null
+    try {
+      encrypted = app_secret === null ? null : encrypt(app_secret.trim())
+    } catch (err) {
+      console.error('App secret encryption failed:', err)
+      return NextResponse.json(
+        { error: t('whatsappConfig.encryptFailed') },
+        { status: 500 }
+      )
+    }
+
+    const { error } = await supabaseAdmin()
+      .from('whatsapp_config')
+      .update({
+        app_secret_encrypted: encrypted,
+        // Binding was computed against the previous secret; drop it.
+        app_secret_binding: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('account_id', accountId)
+    if (error) {
+      console.error('Error updating app secret:', error)
+      return NextResponse.json(
+        { error: t('whatsappConfig.updateFailed') },
+        { status: 500 }
+      )
+    }
+    return NextResponse.json({ success: true, app_secret_set: encrypted !== null })
+  } catch (error) {
+    if (error instanceof UnauthorizedError || error instanceof ForbiddenError) {
+      return toErrorResponse(error)
+    }
+    console.error('Error in WhatsApp config PATCH:', error)
     return NextResponse.json({ error: t('common.internalServerError') }, { status: 500 })
   }
 }

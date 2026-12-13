@@ -304,6 +304,8 @@ export interface WhatsAppConfig {
   waba_id?: string;
   access_token: string;
   verify_token?: string;
+  /** Encrypted Meta App Secret (migration 071); presence only in UI. */
+  app_secret_encrypted?: string | null;
   status: 'connected' | 'disconnected';
   connected_at?: string;
   /**
