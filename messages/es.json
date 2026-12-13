@@ -1929,7 +1929,7 @@
       "wabaId": "ID de la cuenta de WhatsApp Business",
       "accessToken": "Token de acceso permanente",
       "accessTokenPlaceholder": "Ingresa tu token de acceso",
-      "tokenHidden": "El token está oculto por seguridad. Vuelve a ingresarlo para actualizar la configuración.",
+      "tokenHidden": "El token está oculto por seguridad. Déjalo sin tocar para seguir usándolo; ingresa uno nuevo solo para rotarlo.",
       "webhookVerifyToken": "Token de verificación del webhook",
       "webhookVerifyTokenPlaceholder": "Crea un token de verificación personalizado",
       "webhookVerifyTokenHint": "Una cadena personalizada que tú creas. Debe coincidir con el token que configuraste en los ajustes de webhook de Meta.",

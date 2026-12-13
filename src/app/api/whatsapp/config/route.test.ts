@@ -268,6 +268,31 @@ describe('POST /api/whatsapp/config registration state', () => {
   })
 })
 
+
+describe('POST /api/whatsapp/config stored-token reuse', () => {
+  it('saves ID changes without re-entering the token when one is stored', async () => {
+    storedConfig = { ...STORED_CONFIG, registered_at: null }
+    meta.verifyPhoneNumber.mockResolvedValueOnce({ id: '999888777', display_phone_number: '+20 120 000 0000' })
+    meta.listWabaPhoneNumbers.mockResolvedValueOnce([{ id: '999888777' }])
+
+    const res = await saveConfig({ phone_number_id: '999888777', waba_id: '555444333', access_token: undefined })
+    const body = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(body).toMatchObject({ success: true, saved: true, registered: true })
+    expect(meta.verifyPhoneNumber).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'plaintext-token' }))
+    expect(meta.registerPhoneNumber).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'plaintext-token' }))
+    expect(configUpdates[0]).toMatchObject({ phone_number_id: '999888777', waba_id: '555444333', access_token: 'enc-token' })
+  })
+
+  it('still requires a token on first setup', async () => {
+    const res = await saveConfig({ access_token: undefined })
+    expect(res.status).toBe(400)
+    expect(metaCallCount()).toBe(0)
+    expect(configInserts).toHaveLength(0)
+  })
+})
+
 describe('DELETE /api/whatsapp/config', () => {
   it.each(['viewer', 'agent'])('refuses the %s role and deletes nothing', async (role) => {
     callerRole = role

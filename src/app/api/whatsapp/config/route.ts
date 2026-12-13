@@ -234,7 +234,7 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { phone_number_id, waba_id, access_token, verify_token, pin, app_secret } = body
 
-    if (!access_token || !phone_number_id) {
+    if (!phone_number_id) {
       return NextResponse.json(
         { error: t('whatsappConfig.credentialsRequired') },
         { status: 400 }
@@ -276,6 +276,34 @@ export async function POST(request: Request) {
       }
     }
 
+    // Existing row (if any) lets a save omit access_token: ID/PIN-only
+    // changes reuse the stored encrypted token, decrypted server-side.
+    // A token is required only on first setup or when rotating it.
+    const { data: existing } = await supabase
+      .from('whatsapp_config')
+      .select('id, registered_at, phone_number_id, verify_token, app_secret_encrypted, access_token')
+      .eq('account_id', accountId)
+      .maybeSingle()
+
+    let effectiveAccessToken: string
+    if (typeof access_token === 'string' && access_token.trim()) {
+      effectiveAccessToken = access_token.trim()
+    } else if (existing?.access_token) {
+      try {
+        effectiveAccessToken = decrypt(existing.access_token)
+      } catch {
+        return NextResponse.json(
+          { error: t('whatsappConfig.tokenCorrupted'), needs_reset: true },
+          { status: 400 }
+        )
+      }
+    } else {
+      return NextResponse.json(
+        { error: t('whatsappConfig.credentialsRequired') },
+        { status: 400 }
+      )
+    }
+
     // Reject if another account has already claimed this phone_number_id.
     // wacrm is single-tenant-per-WhatsApp-number — letting two accounts
     // bind the same number causes the webhook's `.single()` lookup to
@@ -313,7 +341,7 @@ export async function POST(request: Request) {
     try {
       phoneInfo = await verifyPhoneNumber({
         phoneNumberId: phone_number_id,
-        accessToken: access_token,
+        accessToken: effectiveAccessToken,
       })
     } catch (err) {
       return metaFailure(err, 'verify_number', metaCtx)
@@ -328,7 +356,7 @@ export async function POST(request: Request) {
       try {
         wabaNumbers = await listWabaPhoneNumbers({
           wabaId: waba_id,
-          accessToken: access_token,
+          accessToken: effectiveAccessToken,
         })
       } catch (err) {
         return metaFailure(err, 'waba_phone_numbers', metaCtx)
@@ -352,18 +380,6 @@ export async function POST(request: Request) {
       }
     }
 
-    // Look up any pre-existing row for this account. Two reasons: we need
-    // to know whether this number is already registered with Meta (so we
-    // can skip /register when the user didn't provide a PIN this time
-    // around), and we need the stored verify_token — the settings form
-    // never shows it, so a save that leaves the field blank must keep it
-    // rather than null it out.
-    const { data: existing } = await supabase
-      .from('whatsapp_config')
-      .select('id, registered_at, phone_number_id, verify_token, app_secret_encrypted')
-      .eq('account_id', accountId)
-      .maybeSingle()
-
     // Encrypt sensitive tokens before storing
     let encryptedAccessToken: string
     let encryptedVerifyToken: string | null
@@ -376,7 +392,10 @@ export async function POST(request: Request) {
       } else if (app_secret === null || app_secret === '') {
         encryptedAppSecret = null
       }
-      encryptedAccessToken = encrypt(access_token)
+      encryptedAccessToken =
+        typeof access_token === 'string' && access_token.trim()
+          ? encrypt(effectiveAccessToken)
+          : existing!.access_token
       encryptedVerifyToken = resolveVerifyTokenForSave(
         verify_token,
         existing?.verify_token ?? null
@@ -429,7 +448,7 @@ export async function POST(request: Request) {
         try {
           await registerPhoneNumber({
             phoneNumberId: phone_number_id,
-            accessToken: access_token,
+            accessToken: effectiveAccessToken,
             pin,
           })
           registeredAt = new Date().toISOString()
@@ -462,7 +481,7 @@ export async function POST(request: Request) {
       try {
         await subscribeWabaToApp({
           wabaId: waba_id,
-          accessToken: access_token,
+          accessToken: effectiveAccessToken,
         })
         subscribedAppsAt = new Date().toISOString()
       } catch (err) {
